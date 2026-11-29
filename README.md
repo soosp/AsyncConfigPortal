@@ -444,6 +444,34 @@ build_flags =
 Reference the embedded marker once in your app (e.g. log `g_fwMarker`) so the
 linker keeps it.
 
+## OTA integrity check
+
+The marker says whose image it is; it does not say the image is whole. The
+Other page therefore computes a CRC-32 of the file in the browser and sends it
+with the upload (`X-Image-CRC32: <8 hex digits>`). The device computes the
+same over what arrived, and once the image is written, over what it reads back
+from flash. If either differs, the update is refused with `bad_checksum`, and
+the running firmware stays: on ESP8266 the copy staged for the next boot is
+cancelled, on ESP32 the boot partition is set back. The ESP32 core already
+checks the SHA-256 the build appends to the image; on ESP8266 nothing else
+looks at the content, only at the header.
+
+An upload without the header (a script, a page cached from an earlier version)
+goes through unchecked, as before, and the log says so. A script can send the
+header itself:
+
+```sh
+curl --digest -u admin:pass -H "Origin: http://192.168.1.50" -F "updateFile=@firmware.bin" \
+     -H "X-Image-CRC32: $(python3 -c 'import sys,zlib;print("%08x"%zlib.crc32(open(sys.argv[1],"rb").read()))' firmware.bin)" \
+     http://192.168.1.50/update
+```
+
+The Status page shows the MD5 of the running image (`image_md5` in
+`/statusdata`), to tell which build a device runs. On ESP8266 it can differ
+from the MD5 of the `.bin`: the MD5 is over the image as it sits in flash,
+and both the OTA updater and esptool may rewrite the header's flash-mode
+byte. Two devices running the same build show the same value.
+
 ## Firmware rollback (ESP32)
 
 The ESP32 bootloader can undo an update that does not run. With

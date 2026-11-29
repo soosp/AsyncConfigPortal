@@ -1,5 +1,5 @@
 # Makefile — builds and runs the host tests (JsonReadUtils, origin check,
-# result answer).
+# result answer, firmware marker, image CRC).
 #
 # Requires a C++17 compiler (g++ or clang++) and GNU make. From this folder:
 #   make            build and run the suite
@@ -18,14 +18,15 @@ HARNESS := json_harness
 ORIGIN  := origin_harness
 RESULT  := result_harness
 MARKER  := marker_harness
+CRC     := crc_harness
 
-.PHONY: all run origin result marker san clean
+.PHONY: all run origin result marker crc san clean
 all: run
 
 $(HARNESS): json_harness.cpp
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $< -o $@
 
-run: $(HARNESS) origin result marker
+run: $(HARNESS) origin result marker crc
 	@echo "------------------------------------------------------------"
 	@echo "JsonReadUtils suite:"
 	@./$(HARNESS)
@@ -56,6 +57,14 @@ marker: $(MARKER)
 	@echo "plain magic occurrences in the binary (must be 1, g_fwMarker):"
 	@grep -c FWMARK01 $(MARKER)
 
+$(CRC): crc_harness.cpp ../src/detail/image_crc.h
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $< -o $@
+
+crc: $(CRC)
+	@echo "------------------------------------------------------------"
+	@echo "Image CRC suite:"
+	@./$(CRC)
+
 # The parser eats uploaded, untrusted input, so the sanitized run is the one
 # that actually justifies hand-writing it rather than pulling in a dependency.
 san: json_harness.cpp
@@ -65,4 +74,4 @@ san: json_harness.cpp
 	@./$(HARNESS)_san
 
 clean:
-	@rm -f $(HARNESS) $(HARNESS)_san $(HARNESS).exe $(HARNESS)_san.exe $(ORIGIN) $(ORIGIN).exe $(RESULT) $(RESULT).exe $(MARKER) $(MARKER).exe
+	@rm -f $(HARNESS) $(HARNESS)_san $(HARNESS).exe $(HARNESS)_san.exe $(ORIGIN) $(ORIGIN).exe $(RESULT) $(RESULT).exe $(MARKER) $(MARKER).exe $(CRC) $(CRC).exe

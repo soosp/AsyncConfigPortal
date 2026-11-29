@@ -1351,6 +1351,17 @@ private:
     uint8_t  _otaTail[OTA_TAIL_KEEP];
     size_t   _otaTailLen = 0;
 
+    // OTA integrity (detail/image_crc.h): the CRC the page sent, the CRC of
+    // what arrived, and what the completion handler reports when either it or
+    // the image read back from flash does not match.
+    uint32_t _otaCrcWant  = 0;
+    uint32_t _otaCrc      = 0;
+    size_t   _otaLen      = 0;
+    uint8_t  _otaHead2    = 0;      ///< byte 2 as sent (ESP8266 rewrites it)
+    bool     _otaCrcGiven = false;
+    bool     _otaCrcBad   = false;
+    bool _otaVerifyWritten();
+
     PageEntry _pages[MAX_PAGES];
     uint8_t   _pageCount = 0;
 

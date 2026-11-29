@@ -13,6 +13,21 @@ and this project adheres to
 
 - Remove marker_harness binary from the tracked files
 
+### Added
+
+- OTA integrity check. The Other page sends a CRC-32 of the file with the
+  upload (`X-Image-CRC32`); the device checks it over the stream before
+  finalizing, and over the image read back from flash after it, and refuses
+  a mismatch with the new result `bad_checksum` ("The firmware was damaged on
+  the way or in flash. Nothing was changed."). On ESP8266 a mismatch after
+  writing cancels the staged eboot copy; on ESP32 the boot partition is set
+  back to the running one. An upload without the header is accepted
+  unchecked, as before, with a warning in the log. Before this, an ESP8266
+  update was checked only for its header, size, write errors and the
+  firmware marker. New host suite `make crc`.
+- `image_md5` in `/statusdata` and an *Image MD5* row on the Status page: the
+  MD5 of the running image, to tell which build a device runs.
+
 ## [0.18.3] - 2026-11-05
 
 ### Fixed

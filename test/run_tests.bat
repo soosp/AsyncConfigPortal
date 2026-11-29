@@ -44,9 +44,18 @@ if errorlevel 1 set RC=1
 echo ------------------------------------------------------------
 echo Building result answer suite ...
 g++ %FLAGS% result_harness.cpp -o result_harness.exe
-if errorlevel 1 ( echo BUILD FAILED: result_harness.cpp & set RC=1 & goto :done )
+if errorlevel 1 ( echo BUILD FAILED: result_harness.cpp & set RC=1 & goto :crc )
 echo Running result answer suite:
 result_harness.exe
+if errorlevel 1 set RC=1
+
+:crc
+echo ------------------------------------------------------------
+echo Building image CRC suite ...
+g++ %FLAGS% crc_harness.cpp -o crc_harness.exe
+if errorlevel 1 ( echo BUILD FAILED: crc_harness.cpp & set RC=1 & goto :done )
+echo Running image CRC suite:
+crc_harness.exe
 if errorlevel 1 set RC=1
 
 :done

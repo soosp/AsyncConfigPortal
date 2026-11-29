@@ -327,7 +327,8 @@ function pfEsc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&a
 // failText, done(answer), restartUrl (where to go once the device is back;
 // default: this page), button (disabled while the post runs, in place of the
 // submit button of ctx: for an action button that is not one, e.g. inside
-// another form). pfSubmit(f, opts) posts form f the same way: use as
+// another form), headers (map of request headers to add). pfSubmit(f, opts)
+// posts form f the same way: use as
 // onsubmit="return pfSubmit(this)"; opts.url replaces the form's action.
 // An XMLHttpRequest rather than fetch(): it reports the upload's progress
 // (shown while a file goes up), as the rest of this script does its own.
@@ -350,7 +351,7 @@ M(a.message||o.okText||'Saved','ok');if(o.done)o.done(a);return;}
 var m=o.map&&o.map[a.result];if(typeof m=='function')m=m(a.index);
 if(m&&ID(m[0])){var e=ID(m[0]);if(typeof fvFail=='function')fvFail(e,'');e.focus();M(F+': '+pfLabel(e)+m[1],'bad');return;}
 M(a.message||PF_ERR[a.result]||(F+': '+a.result),'bad');};
-x.open('POST',u,true);x.send(y);return false;}
+x.open('POST',u,true);if(o.headers)for(var k in o.headers)x.setRequestHeader(k,o.headers[k]);x.send(y);return false;}
 function pfSubmit(f,o){o=o||{};var d=new FormData(f);
 return pfPost(o.url||f.getAttribute('action'),f.querySelector('input[type=file]')?d:new URLSearchParams(d),o,f);}
 )JS"
@@ -692,6 +693,7 @@ function setData(o){
   setRow('temp',o.temp===undefined?null:o.temp+' °C');
   ID('flash').innerHTML=(o.flash_size/1048576).toFixed(0)+' MB';
   ID('reset').innerHTML=o.reset_reason;
+  setRow('image_md5',o.image_md5===undefined?null:o.image_md5);
 }
 function init(){initCommon();getJSON('/statusdata',setData);
 setInterval(function(){getJSON('/statusdata',setData);},5000);}
@@ -712,6 +714,7 @@ R"HTML(
     <div class="row"><span class="label" title="Largest block that can be allocated in one piece. This is the number that decides whether a page can be built.">Max alloc:</span><span class="value" id="heap_max">-</span></div>
     <div class="row"><span class="label" title="100 x (1 - max alloc / free heap). Compare it with itself under similar load: releasing memory raises free heap without enlarging the largest block, so the figure goes up while the heap gets healthier.">Fragmentation:</span><span class="value" id="heap_frag">-</span></div>
     <div class="row"><span class="label">Last reset:</span><span class="value" id="reset">-</span></div>
+    <div class="row"><span class="label" title="MD5 of the running image, to tell which build this is. On ESP8266 it can differ from the MD5 of the .bin file: the update and esptool may change the flash-mode byte of the header.">Image MD5:</span><span class="value" id="image_md5" style="font-family:monospace;word-break:break-all">-</span></div>
   </div>
 </div>
 )HTML"
@@ -743,6 +746,14 @@ r.textContent=o.pending?'an update, not confirmed yet':'confirmed';
 t.textContent=o.other?(o.rolled_back?'the update that was rolled back':'the firmware before the last update'):'empty';
 if(!o.other){c.disabled=true;s.disabled=true;}}
 function init(){initCommon();getJSON('/authdata',setData);getJSON('/firmware',setFw);}
+function otaCrc(b){var t=otaCrc.t,c,i,k,n;if(!t){t=otaCrc.t=[];for(n=0;n<256;n++){c=n;for(k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}}
+c=-1;for(i=0;i<b.length;i++)c=t[(c^b[i])&255]^(c>>>8);return((c^-1)>>>0).toString(16).padStart(8,'0');}
+function otaSubmit(f){var u=ID('updateFile').files[0],r=new FileReader(),o={busy:'Uploading...',okText:'Firmware written',failText:'Not updated',restartUrl:'/'};
+if(!u){pfMsg(PF_ERR.no_file,'bad',f);return false;}
+pfMsg('Checking the file...','',f);
+r.onload=function(){o.headers={'X-Image-CRC32':otaCrc(new Uint8Array(r.result))};pfSubmit(f,o);};
+r.onerror=function(){pfMsg('The file could not be read: not updated','bad',f);};
+r.readAsArrayBuffer(u);return false;}
 )HTML"
 #if CONFIG_PORTAL_HOSTED_OTA
 R"HTML(
@@ -793,7 +804,7 @@ R"HTML(
     </div>
     <div class="submit"><input type="submit" id="authSubmit" value="Set password" disabled><span class="pmsg"></span></div>
   </form>
-  <form method="post" enctype="multipart/form-data" action="/update" id="updateForm" onsubmit="return pfSubmit(this,{busy:'Uploading...',okText:'Firmware written',failText:'Not updated',restartUrl:'/'})">
+  <form method="post" enctype="multipart/form-data" action="/update" id="updateForm" onsubmit="return otaSubmit(this)">
     <div class="group">
       <div class="group-title">Firmware update</div>
       <div class="row"><span class="label">File:</span><span class="value">

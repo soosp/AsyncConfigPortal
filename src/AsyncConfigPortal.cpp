@@ -10,16 +10,19 @@
 #include "WebFormUtils.h"      // String-free POST helpers
 #include "FirmwareMarker.h"    // OTA firmware identity validation
 #include "detail/origin_check.h" // cross-site request check
+#include "detail/image_crc.h"    // OTA image integrity
 
 #if defined(ARDUINO_ARCH_ESP32)
 #  include <Update.h>
 #  include <esp_system.h>
 #  include <esp_ota_ops.h>
+#  include <esp_partition.h>
 #  include <esp_timer.h>
 #  include <Preferences.h>
 #  define ACP_UPDATE_ERR Update.errorString()             // const char*
 #elif defined(ARDUINO_ARCH_ESP8266)
 #  include <Updater.h>       // the core's OTA updater (Update global)
+#  include <eboot_command.h> // where the updater left the new image
 #  define ACP_UPDATE_ERR Update.getErrorString().c_str()  // used inline only:
                                                           // the temporary String
                                                           // lives through the call
@@ -1092,6 +1095,12 @@ void AsyncConfigPortal::_registerOtherPage() {
                 _otaReject = false;
                 return;
             }
+            if (_otaCrcBad) {
+                sendResult_P(req, 400, "bad_checksum", -1,
+                    PSTR("The firmware was damaged on the way or in flash. Nothing was changed."));
+                _otaCrcBad = false;
+                return;
+            }
             bool ok = !Update.hasError();
             if (ok) sendResult(req, 200, "ok", -1, nullptr, true);   // the page waits
             else    sendResult_P(req, 400, "bad_file", -1,
@@ -1130,6 +1139,21 @@ void AsyncConfigPortal::_registerOtherPage() {
                 _otaMarkerFound = false;
                 _otaMarkerMatch = false;
                 _otaTailLen     = 0;
+                // The CRC the page computed over the file. Absent from a page
+                // cached before this version: the upload then goes through
+                // unchecked, as before, and says so in the log.
+                _otaCrc      = acp_detail::IMAGE_CRC_INIT;
+                _otaLen      = 0;
+                _otaCrcBad   = false;
+                _otaCrcGiven = false;
+                if (const AsyncWebHeader* h = req->getHeader("X-Image-CRC32")) {
+                    const char* v = h->value().c_str();
+                    char* end = nullptr;
+                    _otaCrcWant  = (uint32_t)strtoul(v, &end, 16);
+                    _otaCrcGiven = end && end != v && *end == '\0';
+                }
+                if (!_otaCrcGiven)
+                    logf(LogLevel::Warn, "ota", PSTR("no image CRC sent: not checked"));
                 // esp_ota_begin() refuses while the running image is pending
                 // (ESP_ERR_OTA_ROLLBACK_INVALID_STATE); this request is
                 // deliberate, so it confirms it, as the middleware would
@@ -1187,6 +1211,11 @@ void AsyncConfigPortal::_registerOtherPage() {
                 }
             }
 
+            // Over the bytes as they arrived, before the updater touches them.
+            if (index == 0 && len > 2) _otaHead2 = data[2];
+            _otaCrc = acp_detail::imageCrcUpdate(_otaCrc, data, len);
+            _otaLen = index + len;
+
             if (!Update.hasError()) {
                 if (Update.write(data, len) != len)
                     logf(LogLevel::Error, "ota", PSTR("write failed: %s"), ACP_UPDATE_ERR);
@@ -1208,14 +1237,109 @@ void AsyncConfigPortal::_registerOtherPage() {
                     _otaReject = true;
                     return;
                 }
+                // Damaged on the way: the same abort as a wrong marker.
+                if (_otaCrcGiven &&
+                    acp_detail::imageCrcFinal(_otaCrc) != _otaCrcWant) {
+                    logf(LogLevel::Error, "ota", PSTR("rejected: CRC %08lx, page sent %08lx"),
+                         (unsigned long)acp_detail::imageCrcFinal(_otaCrc),
+                         (unsigned long)_otaCrcWant);
+#if defined(ARDUINO_ARCH_ESP32)
+                    Update.abort();
+#elif defined(ARDUINO_ARCH_ESP8266)
+                    Update.end(false);
+#endif
+                    _otaCrcBad = true;
+                    return;
+                }
                 if (Update.end(true)) {
-                    logf(LogLevel::Info,  "ota", PSTR("success, %u bytes"), (unsigned)(index + len));
+                    // Damaged in flash: end() has already made the image the
+                    // one to boot, so _otaVerifyWritten() takes that back.
+                    if (_otaCrcGiven && !_otaVerifyWritten()) {
+                        _otaCrcBad = true;
+                        return;
+                    }
+                    logf(LogLevel::Info,  "ota", PSTR("success, %u bytes%s"), (unsigned)(index + len),
+                         _otaCrcGiven ? " (CRC verified in flash)" : "");
                     _forgetRollback();
                 } else {
                     logf(LogLevel::Error, "ota", PSTR("end failed: %s"), ACP_UPDATE_ERR);
                 }
             }
         });
+}
+
+// -----------------------------------------------------------------------------
+// OTA: read the written image back
+// -----------------------------------------------------------------------------
+
+/**
+ * Reads the image just written back from flash and checks its CRC against the
+ * one the page sent. The stream was already checked; this catches what the
+ * stream cannot — a write that went wrong, or RAM that changed the data between
+ * the check and the write. On a mismatch the image stops being the one to
+ * boot, so the running firmware stays.
+ *
+ * ESP8266: the updater has left an eboot command in RTC memory to copy the
+ * image into place at the next boot; it names where the image starts. Its
+ * length can be shorter than what arrived (a signed image leaves the signature
+ * out), so the readback covers what arrived, all of which was written there.
+ * The updater also rewrites header byte 2 (flash mode) to the running one, so
+ * that byte is taken as sent. Clearing the command cancels the copy. This is
+ * the platform the check is for: nothing else here looks at the content.
+ *
+ * ESP32: end() has made the new partition the boot one; setting the running
+ * one back cancels it. The core already verifies the SHA-256 that the build
+ * appends to the image before it switches, so here the check only repeats it,
+ * and also covers an image built without one.
+ */
+bool AsyncConfigPortal::_otaVerifyWritten() {
+    uint32_t crc = acp_detail::IMAGE_CRC_INIT;
+    uint32_t buf[64];                                   // 4-byte aligned reads
+    const uint8_t* b = reinterpret_cast<const uint8_t*>(buf);
+    bool readOk = true;
+
+#if defined(ARDUINO_ARCH_ESP8266)
+    eboot_command cmd;
+    if (eboot_command_read(&cmd) != 0 || cmd.action != ACTION_COPY_RAW ||
+        cmd.args[2] > _otaLen) {
+        logf(LogLevel::Error, "ota", PSTR("rejected: no image to verify"));
+        eboot_command_clear();
+        return false;
+    }
+    const uint32_t base = cmd.args[0];
+    for (uint32_t off = 0; off < _otaLen && readOk; off += sizeof(buf)) {
+        uint32_t n = _otaLen - off;
+        if (n > sizeof(buf)) n = sizeof(buf);
+        readOk = ESP.flashRead(base + off, buf, (n + 3) & ~3u);
+        if (off == 0 && n > 2) reinterpret_cast<uint8_t*>(buf)[2] = _otaHead2;
+        crc = acp_detail::imageCrcUpdate(crc, b, n);
+    }
+#elif defined(ARDUINO_ARCH_ESP32)
+    const esp_partition_t* next = esp_ota_get_boot_partition();
+    const esp_partition_t* run  = esp_ota_get_running_partition();
+    if (!next || next == run) {
+        logf(LogLevel::Error, "ota", PSTR("rejected: no image to verify"));
+        return false;
+    }
+    for (uint32_t off = 0; off < _otaLen && readOk; off += sizeof(buf)) {
+        uint32_t n = _otaLen - off;
+        if (n > sizeof(buf)) n = sizeof(buf);
+        readOk = esp_partition_read(next, off, buf, n) == ESP_OK;
+        crc = acp_detail::imageCrcUpdate(crc, b, n);
+    }
+#endif
+
+    crc = acp_detail::imageCrcFinal(crc);
+    if (readOk && crc == _otaCrcWant) return true;
+
+    logf(LogLevel::Error, "ota", PSTR("rejected: written image CRC %08lx, page sent %08lx%s"),
+         (unsigned long)crc, (unsigned long)_otaCrcWant, readOk ? "" : " (read failed)");
+#if defined(ARDUINO_ARCH_ESP8266)
+    eboot_command_clear();
+#elif defined(ARDUINO_ARCH_ESP32)
+    esp_ota_set_boot_partition(run);
+#endif
+    return false;
 }
 
 // -----------------------------------------------------------------------------
@@ -1299,6 +1423,11 @@ bool AsyncConfigPortal::statusJson(char* buf, size_t len) const {
     // figures come from systemStats(), which an application can call too.
     SystemStats s;
     systemStats(s);
+    // The running image's MD5, to tell which build a device runs. The core
+    // computes it once and keeps it. On ESP8266 it is over the image as it sits
+    // in flash, whose flash-mode byte the updater or esptool may have changed,
+    // so it can differ from the MD5 of the .bin file.
+    const String md5 = ESP.getSketchMD5();
 
     int n = snprintf_P(buf, len,
         PSTR("{\"uptime_s\":%lu,\"heap_free\":%lu,"
@@ -1314,7 +1443,7 @@ bool AsyncConfigPortal::statusJson(char* buf, size_t len) const {
 #if defined(ARDUINO_ARCH_ESP32)
         "\"temp\":%.0f,"
 #endif
-        "\"flash_size\":%lu,\"reset_reason\":\"%s\"}"),
+        "\"image_md5\":\"%s\",\"flash_size\":%lu,\"reset_reason\":\"%s\"}"),
         (unsigned long)s.uptimeS,
         (unsigned long)s.heapFree,
 #if defined(ARDUINO_ARCH_ESP32)
@@ -1331,6 +1460,7 @@ bool AsyncConfigPortal::statusJson(char* buf, size_t len) const {
 #if defined(ARDUINO_ARCH_ESP32)
         s.temp,
 #endif
+        md5.c_str(),
         (unsigned long)s.flashSize,
         s.resetReason);
 
