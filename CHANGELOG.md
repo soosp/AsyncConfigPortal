@@ -9,6 +9,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-11-29
+
 ### Fixed
 
 - Remove marker_harness binary from the tracked files
@@ -695,7 +697,8 @@ none of them has neither dependency.
   an unconfigured one settles on a fixed address when no DHCP answers, and a
   deployed one moves to it on a button press).
 
-[Unreleased]: https://github.com/soosp/AsyncConfigPortal/compare/0.18.2...HEAD
+[Unreleased]: https://github.com/soosp/AsyncConfigPortal/compare/0.19.0...HEAD
+[0.19.0]: https://github.com/soosp/AsyncConfigPortal/compare/0.18.2...0.19.0
 [0.18.2]: https://github.com/soosp/AsyncConfigPortal/compare/0.18.1...0.18.2
 [0.18.1]: https://github.com/soosp/AsyncConfigPortal/compare/0.18.0...0.18.1
 [0.18.0]: https://github.com/soosp/AsyncConfigPortal/compare/0.17.0...0.18.0
