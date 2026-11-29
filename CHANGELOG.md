@@ -9,6 +9,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- Remove marker_harness binary from the tracked files
+
 ## [0.18.3] - 2026-11-05
 
 ### Fixed
