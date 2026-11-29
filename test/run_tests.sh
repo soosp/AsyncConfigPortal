@@ -63,6 +63,7 @@ rc=0
 build_and_run json_harness.cpp "json_harness${SUFFIX}" "$LABEL" || rc=1
 build_and_run origin_harness.cpp "origin_harness${SUFFIX}" "origin check" || rc=1
 build_and_run result_harness.cpp "result_harness${SUFFIX}" "result answer" || rc=1
+build_and_run marker_harness.cpp "marker_harness${SUFFIX}" "firmware marker" || rc=1
 build_and_run crc_harness.cpp "crc_harness${SUFFIX}" "image CRC" || rc=1
 
 echo "------------------------------------------------------------"

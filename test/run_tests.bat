@@ -49,6 +49,15 @@ echo Running result answer suite:
 result_harness.exe
 if errorlevel 1 set RC=1
 
+:marker
+echo ------------------------------------------------------------
+echo Building firmware marker suite ...
+g++ %FLAGS% marker_harness.cpp -o marker_harness.exe
+if errorlevel 1 ( echo BUILD FAILED: marker_harness.cpp & set RC=1 & goto :done )
+echo Running firmware marker suite:
+marker_harness.exe
+if errorlevel 1 set RC=1
+
 :crc
 echo ------------------------------------------------------------
 echo Building image CRC suite ...

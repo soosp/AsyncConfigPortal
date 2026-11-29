@@ -12,6 +12,7 @@ and this project adheres to
 ### Fixed
 
 - Remove marker_harness binary from the tracked files
+- Add missed FirmwareMarker test suite to host tests
 
 ### Added
 
