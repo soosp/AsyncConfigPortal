@@ -9,6 +9,16 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- The OTA integrity check reports itself. The Other page shows the file's
+  CRC-32 while uploading and a *Check* row on the update form; the answer
+  says "Firmware written and verified in flash (CRC …)" or "Firmware written,
+  not verified: no CRC was sent". A `bad_checksum` refusal now names the
+  stage: "The file arrived damaged (CRC mismatch)" or "The firmware was
+  written to flash damaged (CRC mismatch)", in place of the single message
+  of 0.19.0. README: how to see the check refuse a deliberately wrong CRC.
+
 ## [0.19.0] - 2026-11-29
 
 ### Fixed

@@ -1096,13 +1096,23 @@ void AsyncConfigPortal::_registerOtherPage() {
                 return;
             }
             if (_otaCrcBad) {
-                sendResult_P(req, 400, "bad_checksum", -1,
-                    PSTR("The firmware was damaged on the way or in flash. Nothing was changed."));
-                _otaCrcBad = false;
+                sendResult_P(req, 400, "bad_checksum", -1, _otaCrcBad == OTA_CRC_STREAM
+                    ? PSTR("The file arrived damaged (CRC mismatch). Nothing was changed.")
+                    : PSTR("The firmware was written to flash damaged (CRC mismatch). Nothing was changed."));
+                _otaCrcBad = 0;
                 return;
             }
             bool ok = !Update.hasError();
-            if (ok) sendResult(req, 200, "ok", -1, nullptr, true);   // the page waits
+            // The page shows this message, so the check reports itself: what was
+            // verified and against which CRC, or that nothing was (a script, or
+            // a page cached from before the check).
+            char msg[80];
+            if (_otaVerified)
+                snprintf_P(msg, sizeof(msg), PSTR("Firmware written and verified in flash (CRC %08lx)"),
+                           (unsigned long)_otaCrcWant);
+            else
+                snprintf_P(msg, sizeof(msg), PSTR("Firmware written, not verified: no CRC was sent"));
+            if (ok) sendResult(req, 200, "ok", -1, msg, true);   // the page waits
             else    sendResult_P(req, 400, "bad_file", -1,
                         PSTR("Malformed or incomplete file. Nothing was changed."));
             // Restart from a short-lived task, not here: calling ESP.restart()
@@ -1144,7 +1154,8 @@ void AsyncConfigPortal::_registerOtherPage() {
                 // unchecked, as before, and says so in the log.
                 _otaCrc      = acp_detail::IMAGE_CRC_INIT;
                 _otaLen      = 0;
-                _otaCrcBad   = false;
+                _otaCrcBad   = 0;
+                _otaVerified = false;
                 _otaCrcGiven = false;
                 if (const AsyncWebHeader* h = req->getHeader("X-Image-CRC32")) {
                     const char* v = h->value().c_str();
@@ -1248,16 +1259,17 @@ void AsyncConfigPortal::_registerOtherPage() {
 #elif defined(ARDUINO_ARCH_ESP8266)
                     Update.end(false);
 #endif
-                    _otaCrcBad = true;
+                    _otaCrcBad = OTA_CRC_STREAM;
                     return;
                 }
                 if (Update.end(true)) {
                     // Damaged in flash: end() has already made the image the
                     // one to boot, so _otaVerifyWritten() takes that back.
                     if (_otaCrcGiven && !_otaVerifyWritten()) {
-                        _otaCrcBad = true;
+                        _otaCrcBad = OTA_CRC_FLASH;
                         return;
                     }
+                    _otaVerified = _otaCrcGiven;
                     logf(LogLevel::Info,  "ota", PSTR("success, %u bytes%s"), (unsigned)(index + len),
                          _otaCrcGiven ? " (CRC verified in flash)" : "");
                     _forgetRollback();

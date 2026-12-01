@@ -750,8 +750,8 @@ function otaCrc(b){var t=otaCrc.t,c,i,k,n;if(!t){t=otaCrc.t=[];for(n=0;n<256;n++
 c=-1;for(i=0;i<b.length;i++)c=t[(c^b[i])&255]^(c>>>8);return((c^-1)>>>0).toString(16).padStart(8,'0');}
 function otaSubmit(f){var u=ID('updateFile').files[0],r=new FileReader(),o={busy:'Uploading...',okText:'Firmware written',failText:'Not updated',restartUrl:'/'};
 if(!u){pfMsg(PF_ERR.no_file,'bad',f);return false;}
-pfMsg('Checking the file...','',f);
-r.onload=function(){o.headers={'X-Image-CRC32':otaCrc(new Uint8Array(r.result))};pfSubmit(f,o);};
+pfMsg('Computing the file\'s CRC...','',f);
+r.onload=function(){var c=otaCrc(new Uint8Array(r.result));o.headers={'X-Image-CRC32':c};o.busy='Uploading, CRC '+c+'...';pfSubmit(f,o);};
 r.onerror=function(){pfMsg('The file could not be read: not updated','bad',f);};
 r.readAsArrayBuffer(u);return false;}
 )HTML"
@@ -809,6 +809,7 @@ R"HTML(
       <div class="group-title">Firmware update</div>
       <div class="row"><span class="label">File:</span><span class="value">
         <input type="file" id="updateFile" name="updateFile" required></span></div>
+      <div class="row"><span class="label">Check:</span><span class="value">CRC-32 of the file, verified on arrival and again in flash</span></div>
     </div>
     <div class="submit"><input type="submit" value="Update"><span class="pmsg"></span></div>
   </form>

@@ -456,6 +456,11 @@ cancelled, on ESP32 the boot partition is set back. The ESP32 core already
 checks the SHA-256 the build appends to the image; on ESP8266 nothing else
 looks at the content, only at the header.
 
+The result says which happened. The page shows the file's CRC while uploading,
+and the device answers "Firmware written and verified in flash (CRC …)", or
+"Firmware written, not verified: no CRC was sent". A refusal names the stage:
+the file arrived damaged, or was written to flash damaged.
+
 An upload without the header (a script, a page cached from an earlier version)
 goes through unchecked, as before, and the log says so. A script can send the
 header itself:
@@ -465,6 +470,10 @@ curl --digest -u admin:pass -H "Origin: http://192.168.1.50" -F "updateFile=@fir
      -H "X-Image-CRC32: $(python3 -c 'import sys,zlib;print("%08x"%zlib.crc32(open(sys.argv[1],"rb").read()))' firmware.bin)" \
      http://192.168.1.50/update
 ```
+
+To see the check refuse something, send a CRC that cannot match, for example
+`-H "X-Image-CRC32: 00000000"`: the answer is `bad_checksum`, "The file arrived
+damaged", and the running firmware stays.
 
 The Status page shows the MD5 of the running image (`image_md5` in
 `/statusdata`), to tell which build a device runs. On ESP8266 it can differ
