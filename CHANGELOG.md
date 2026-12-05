@@ -9,6 +9,17 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- Network page placeholders said things that were not so. An empty NTP field
+  showed `pool.ntp.org`, which the device never uses on its own — it takes the
+  servers DHCP announces, or has none — and an empty hostname showed `device`
+  where the generated default applies. A placeholder now says what holds while
+  a field is empty, where empty is a valid choice, as the MQTT page's base topic
+  already did: the generated hostname (sent as `hostdef` in `/netdata`), "from
+  DHCP or none" for the first NTP slot and "none" for the others, "none" for
+  the gateway and the DNS servers. Required fields keep a format example.
+
 ## [0.19.1] - 2026-12-01
 
 ### Changed

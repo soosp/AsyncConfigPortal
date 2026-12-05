@@ -76,8 +76,12 @@ function buildNet(list){
  // Device-level hostname: one global field (written to every profile on save),
  // read from the first profile. Not per-interface.
  var host0=(list.length&&list[0].cfg.host)?list[0].cfg.host:'';
+ // A placeholder says what holds while the field is empty, where empty is a
+ // valid choice: the generated hostname, no gateway, no DNS, the DHCP-supplied
+ // time server. Where a value is required (an address, a mask) it is an
+ // example of the format instead.
  h+='<div class="group"><div class="group-title">Device</div>'+
-    ifRow('','Hostname','host',host0,'device',{title:'Device hostname'})+
+    ifRow('','Hostname','host',host0,hostDef||'device',{title:'Device hostname'})+
     '</div>';
  for(var k=0;k<list.length;k++){
   var e=list[k], c=e.cfg, i=e.idx;
@@ -115,7 +119,7 @@ function buildNet(list){
   h+='<div id="static'+i+'">';
   h+=ifRow(i,'IP','ip',c.ip,'192.168.1.50',{ip:true,title:'IPv4 address',req:true});
   h+=ifRow(i,'Mask','mask',c.mask,'255.255.255.0',{ip:true,title:'Subnet mask',req:true});
-  h+=ifRow(i,'Gateway','gw',c.gw,'192.168.1.1',{ip:true,title:'Gateway address (leave empty for an isolated segment)'});
+  h+=ifRow(i,'Gateway','gw',c.gw,'none',{ip:true,title:'Gateway address (leave empty for an isolated segment)'});
   // DNS fields: as many slots as the firmware has, none required.
   //
   // Uses the count reported with the entry rather than the keys present in the
@@ -125,7 +129,7 @@ function buildNet(list){
   var dc=(e.dnscnt!==undefined)?e.dnscnt:dnsCount(c);
   for(var d=0;d<dc;d++){
    var lbl=(dc>1)?('DNS '+(d+1)):'DNS';
-   h+=ifRow(i,lbl,'dns'+d+'_',c['dns'+d],'8.8.8.8',{ip:true,title:'DNS server address'});
+   h+=ifRow(i,lbl,'dns'+d+'_',c['dns'+d],'none',{ip:true,title:'DNS server address. With none, names are not resolved'});
   }
   h+='</div>';
   // Priority only means something when there is another interface to order
@@ -174,15 +178,17 @@ function buildTime(ntp){
   var n=0; while(('ntp'+n) in ntp) n++;
   var h='<div class="group"><div class="group-title">Time<\/div>';
   for(var t=0;t<n;t++){
-    // Placeholders follow the public pool's own naming (0.pool.ntp.org,
-    // 1.pool.ntp.org, ...), which is what a user is most likely to enter.
-    var ph=(n>1)?(t+'.pool.ntp.org'):'pool.ntp.org';
+    // Empty, the device takes the servers DHCP announces (option 42), or has
+    // none if it announces none: what the placeholder says. A later slot left
+    // empty is simply unused.
+    var ph=(t==0)?'from DHCP or none':'none';
     h+=ifRow('', (n>1)?('NTP server '+(t+1)):'NTP server',
              'ntp'+t, ntp['ntp'+t], ph, {host:true});
   }
   ID('nettime').innerHTML=h+'<\/div>';
 }
-function setData(doc){buildNet(doc.profiles);buildTime(doc.ntp);}
+var hostDef='';
+function setData(doc){hostDef=doc.hostdef||'';buildNet(doc.profiles);buildTime(doc.ntp);}
 // The device's own checks, at their fields: the index is the profile's
 // (AsyncConfigPortal::sendResult()). A DNS refusal outlines the first slot,
 // since the check names no slot.

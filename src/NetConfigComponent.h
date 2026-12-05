@@ -143,6 +143,7 @@ public:
      * or NETWORK_PROFILE_DNS_SERVER_COUNT to what the project actually uses. */
     static constexpr size_t REQUIRED_JSON_LEN =
         16                                        // {"profiles":[ ... ]}
+        + NetworkProfile::MAX_HOSTNAME_LEN + 14   // ,"hostdef":"..."
         + NET_CONFIG_MAX_PROFILES * (56 + PROFILE_JSON_LEN + WIFI_EXTRA_LEN)
 #if NTP_PROFILE_ENABLED
         // ,"ntp":{"ntp0":"<escaped>",...}
@@ -706,6 +707,17 @@ private:
         }
 
         if (n < len) n += snprintf_P(buf + n, len - n, PSTR("]"));
+
+        // The hostname the device goes by while the field is empty — the
+        // profile's generated default — so the page can show it as the field's
+        // placeholder. Every profile generates the same one; the first is asked.
+        // A hostname holds only letters, digits and hyphens: nothing to escape.
+        if (_count > 0 && n < len) {
+            char def[NetworkProfile::MAX_HOSTNAME_SIZE];
+            if (_entries[0].profile->getHostname(def, sizeof(def),
+                    NetworkProfile::ConfigSource::FACTORY))
+                n += snprintf_P(buf + n, len - n, PSTR(",\"hostdef\":\"%s\""), def);
+        }
 
 #if NTP_PROFILE_ENABLED
         if (_ntp && n < len) {
