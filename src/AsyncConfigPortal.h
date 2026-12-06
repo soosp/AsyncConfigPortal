@@ -83,6 +83,13 @@
 #  define CONFIG_PORTAL_LOG_LEN 160
 #endif
 
+// ESP8266: how many log lines from the system context may wait at once for the
+// cont context (see setLogger()). Each costs a heap copy of the line until
+// loop() comes round; beyond the limit a line goes to the sink at once.
+#ifndef CONFIG_PORTAL_LOG_DEFER_MAX
+#  define CONFIG_PORTAL_LOG_DEFER_MAX 4
+#endif
+
 // Delay (ms) before the deferred restart, so the HTTP response flushes first.
 #ifndef CONFIG_PORTAL_RESTART_DELAY_MS
 #  define CONFIG_PORTAL_RESTART_DELAY_MS 600
@@ -960,6 +967,19 @@ public:
      *
      * If never called, the server is silent — it does not assume a configured
      * Serial. Route to Serial, SafeSerial, or elsewhere as the app prefers.
+     *
+     * Where the sink runs. On ESP32, in the task that logged: loop(), the
+     * AsyncTCP task for anything a request does (an OTA among it). On ESP8266
+     * the request handlers run in the system context, on a small stack and
+     * between loop() passes, where a sink should not touch the network — a
+     * syslog sender, say. A line logged there is therefore handed to the cont
+     * context with schedule_function() and reaches the sink after the current
+     * loop() pass, in order, a few milliseconds late: an OTA's lines, its
+     * success line included, which is queued ahead of the restart. At most
+     * CONFIG_PORTAL_LOG_DEFER_MAX wait at once, each a heap copy of the line;
+     * past that, or if the copy cannot be made, a line goes to the sink at once
+     * as before. The tag must therefore be a string literal or otherwise
+     * outlive the call, as every tag in the library is.
      */
     void setLogger(LogFn fn) { _log = std::move(fn); }
 
@@ -1318,11 +1338,12 @@ private:
     const uint8_t*  _favicon     = nullptr;         ///< null: /favicon.ico is 204
     size_t          _faviconLen  = 0;
     const char*     _faviconType = nullptr;
-#if defined(ARDUINO_ARCH_ESP8266)
-    Ticker          _restartTicker;   // fires the deferred restart (see _scheduleRestart)
-#endif
     HttpDigestAuth* _auth = nullptr;
     LogFn           _log;   ///< Optional diagnostic sink; silent if unset.
+#if defined(ARDUINO_ARCH_ESP8266)
+    Ticker          _restartTicker;   // fires the deferred restart (see _scheduleRestart)
+    bool _deferLog(LogLevel level, const char* tag, const char* line) const;
+#endif
     RestartFn       _onBeforeRestart;   ///< onBeforeRestart(); empty if unset
     RestartReason   _restartReason = RestartReason::Request;   ///< for _restartNow()
     /// Set by the first _scheduleRestart(): a second request (a double click)

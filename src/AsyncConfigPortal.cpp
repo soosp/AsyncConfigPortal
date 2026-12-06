@@ -11,6 +11,9 @@
 #include "FirmwareMarker.h"    // OTA firmware identity validation
 #include "detail/origin_check.h" // cross-site request check
 #include "detail/image_crc.h"    // OTA image integrity
+#if defined(ARDUINO_ARCH_ESP8266)
+#  include <coredecls.h>         // can_yield(): cont context or system context
+#endif
 
 #if defined(ARDUINO_ARCH_ESP32)
 #  include <Update.h>
@@ -706,8 +709,48 @@ void AsyncConfigPortal::vlogf(LogLevel level, const char* tag,
     if (!_log) return;
     char line[LOG_SIZE];
     vsnprintf_P(line, sizeof(line), fmt, ap);
+#if defined(ARDUINO_ARCH_ESP8266)
+    if (!can_yield() && _deferLog(level, tag, line)) return;
+#endif
     _log(level, tag, line);
 }
+
+#if defined(ARDUINO_ARCH_ESP8266)
+/// Lines waiting for the cont context. Grows in the system context and shrinks
+/// in cont, which never interrupt each other mid-statement, so a plain counter
+/// is enough (and the toolchain has no atomic read-modify-write anyway).
+static uint8_t s_logDeferred = 0;
+
+/**
+ * @brief Hands a line logged in the system context to the cont context.
+ *
+ * The copy is on the heap for the few milliseconds until loop() comes round,
+ * and no more than CONFIG_PORTAL_LOG_DEFER_MAX at a time: a short-lived small
+ * block, which a best-fit allocator places in a small hole, and frees before
+ * anything long-lived can settle beside it. When it cannot be queued the
+ * caller logs at once, as before.
+ */
+bool AsyncConfigPortal::_deferLog(LogLevel level, const char* tag,
+                                  const char* line) const {
+    if (s_logDeferred >= CONFIG_PORTAL_LOG_DEFER_MAX) return false;
+    const size_t n = strlen(line) + 1;
+    char* copy = static_cast<char*>(malloc(n));
+    if (!copy) return false;
+    memcpy(copy, line, n);
+    s_logDeferred++;
+    const AsyncConfigPortal* self = this;
+    if (!schedule_function([self, level, tag, copy]() {
+            if (self->_log) self->_log(level, tag, copy);
+            free(copy);
+            s_logDeferred--;
+        })) {
+        s_logDeferred--;
+        free(copy);
+        return false;
+    }
+    return true;
+}
+#endif
 
 // The varargs form must route through vlogf(): C++ gives no way to pass "..."
 // on to another variadic function, so va_list is the only channel. A shim that
@@ -1175,6 +1218,12 @@ void AsyncConfigPortal::_registerOtherPage() {
 #endif
                 if (!Update.begin((ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000)) {
                     logf(LogLevel::Error, "ota", PSTR("begin failed: %s"), ACP_UPDATE_ERR);
+                } else {
+                    // So that a log read later shows an update was tried, not
+                    // only how it ended — an upload that dies halfway logs no
+                    // verdict at all.
+                    logf(LogLevel::Info, "ota", PSTR("upload started, request %u bytes"),
+                         (unsigned)req->contentLength());
                 }
             }
 

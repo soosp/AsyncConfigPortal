@@ -9,6 +9,22 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- ESP8266: a log line from the system context — every request handler's, an
+  OTA's among them — reaches the logger from the cont context, after the
+  current `loop()` pass, instead of where it was logged. A logger can then do
+  what it could not before, such as send the line to a syslog server: an OTA's
+  lines, the success line included (queued ahead of the restart), are no
+  longer lost to it. At most `CONFIG_PORTAL_LOG_DEFER_MAX` (default 4) lines
+  wait at once, each a short-lived heap copy; past that a line goes to the
+  logger at once, as before. ESP32 is unchanged.
+
+### Added
+
+- An Info line when an OTA upload starts (`upload started, request N bytes`),
+  so a log read later shows an update that died halfway, which logs no verdict.
+
 ## [0.19.2] - 2026-12-06
 
 ### Fixed
