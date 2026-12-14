@@ -9,6 +9,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-14
+
 ### Added
 
 - Network page: a Wi-Fi band field (automatic, 2.4 GHz, 5 GHz), offered only
@@ -752,7 +754,8 @@ none of them has neither dependency.
   an unconfigured one settles on a fixed address when no DHCP answers, and a
   deployed one moves to it on a button press).
 
-[Unreleased]: https://github.com/soosp/AsyncConfigPortal/compare/0.20.0...HEAD
+[Unreleased]: https://github.com/soosp/AsyncConfigPortal/compare/0.21.0...HEAD
+[0.21.0]: https://github.com/soosp/AsyncConfigPortal/compare/0.20.0...0.21.0
 [0.20.0]: https://github.com/soosp/AsyncConfigPortal/compare/0.19.2...0.20.0
 [0.19.2]: https://github.com/soosp/AsyncConfigPortal/compare/0.19.1...0.19.2
 [0.19.1]: https://github.com/soosp/AsyncConfigPortal/compare/0.19.0...0.19.1
