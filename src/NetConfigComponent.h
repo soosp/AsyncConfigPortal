@@ -28,6 +28,15 @@
 #include "NetworkProfile.h"
 #include "WiFiProfile.h"
 
+// The Wi-Fi band arrived in NetworkProfile 0.13.0. Tested rather than required,
+// as the network module is optional and an older NetworkProfile should still
+// build: the band field is then simply absent.
+#if defined(NETWORK_PROFILE_VERSION) && NETWORK_PROFILE_VERSION >= 1300
+#  define NET_CONFIG_HAS_BAND 1
+#else
+#  define NET_CONFIG_HAS_BAND 0
+#endif
+
 // After NetworkProfile.h, which is what defines NTP_PROFILE_ENABLED.
 #if NTP_PROFILE_ENABLED
 #  include <NtpProfile.h>
@@ -135,7 +144,8 @@ public:
     static constexpr size_t WIFI_EXTRA_LEN = (6 * MAX_SSID_LEN + 12)
                                            + 24     // txpwr
                                            + TXLIM_LEN
-                                           + 20;    // secured
+                                           + 20     // secured
+                                           + 20;    // band, bands
 
     /** @brief Worst-case length of the whole /netdata document.
      *
@@ -656,6 +666,10 @@ private:
             // guessing "secured" would hide an open network.
             char secured[20] = {0};
 
+            // ,"bands":1 where the radio has a choice of band, so the page
+            // offers the field only there; the value itself is in "cfg".
+            char bands[12] = {0};
+
             if (p->getInterfaceType() == NetworkProfile::InterfaceType::WIFI) {
                 WiFiProfile* w = static_cast<WiFiProfile*>(p);
                 // TX power is a discrete set on ESP32; emit the actual levels
@@ -692,6 +706,10 @@ private:
                 }
                 snprintf_P(secured, sizeof(secured), PSTR(",\"secured\":%u"),
                          (sec == WiFiProfile::WiFiSecurity::PASSWORD) ? 1u : 0u);
+#if NET_CONFIG_HAS_BAND
+                if (WiFiProfile::HAS_5GHZ)
+                    snprintf_P(bands, sizeof(bands), PSTR(",\"bands\":1"));
+#endif
             }
 
             // dnscnt travels with the entry because the profile only serialises
@@ -701,8 +719,8 @@ private:
             // the fields only appeared after a reboot. The slot count is a
             // firmware constant, so it is always available.
             n += snprintf_P(buf + n, len - n,
-                PSTR("%s{\"idx\":%u,\"type\":%u%s%s,\"dnscnt\":%u,\"cfg\":%s}"),
-                (i == 0) ? "" : ",", i, type, secured, txlim,
+                PSTR("%s{\"idx\":%u,\"type\":%u%s%s%s,\"dnscnt\":%u,\"cfg\":%s}"),
+                (i == 0) ? "" : ",", i, type, secured, txlim, bands,
                 (unsigned)NetworkProfile::DNS_SERVER_COUNT, pj);
         }
 
@@ -1002,6 +1020,9 @@ private:
             case CC::BadSsid:          return "bad_ssid";
             case CC::BadPassword:      return "bad_password";
             case CC::BadTxPower:       return "bad_tx_power";
+#if NET_CONFIG_HAS_BAND
+            case CC::BadBand:          return "bad_band";
+#endif
         }
         return "refused";
     }
@@ -1084,6 +1105,9 @@ private:
             case CC::BadSsid:          p = PSTR("the Wi-Fi SSID is not valid"); break;
             case CC::BadPassword:      p = PSTR("the Wi-Fi password is not valid"); break;
             case CC::BadTxPower:       p = PSTR("the Wi-Fi TX power is not an allowed level"); break;
+#if NET_CONFIG_HAS_BAND
+            case CC::BadBand:          p = PSTR("the Wi-Fi band is not one this radio has"); break;
+#endif
         }
         if (!out || len == 0) return;
         strncpy_P(out, p, len);
@@ -1256,6 +1280,21 @@ private:
                 cfg.txPower = dbm; changed = true;
             }
         }
+
+#if NET_CONFIG_HAS_BAND
+        // Band: present only where the page offered it (a dual-band radio).
+        // The number goes into the config as sent; checkConfig() refuses one
+        // this radio does not have, and the page shows it at the field.
+        snprintf_P(key, sizeof(key), PSTR("band%u"), idx);
+        if (postVal(req, key, buf, sizeof(buf)) > 0) {
+            // atoi() of anything above 255 or not a number lands on a value
+            // isValidBand() refuses, never on a valid band by wrapping.
+            const int v = atoi(buf);
+            const WiFiProfile::WiFiBand b =
+                (WiFiProfile::WiFiBand)(uint8_t)((v >= 0 && v <= 255) ? v : 255);
+            if (b != cfg.band) { cfg.band = b; changed = true; }
+        }
+#endif
 
         return changed;
     }
@@ -1654,6 +1693,23 @@ private:
             cfg.txPower = dbm;
             changed = true;
         }
+
+#if NET_CONFIG_HAS_BAND
+        // Band. A backup is meant to move between devices, so a band this
+        // radio lacks — 5 GHz from a C5 restored onto a C3 — becomes automatic
+        // rather than failing the restore, as NetworkProfile's own load does.
+        // A backup without the key, from before the setting, leaves it alone.
+        uint8_t bv = 0;
+        const int rb = jsonNum(c, "band", bv);
+        if (rb == JSON_INVALID) {
+            _err(err, errLen, "Wi-Fi band in the backup is invalid");
+            failed = true;
+        } else if (rb == 0) {
+            WiFiProfile::WiFiBand b = (WiFiProfile::WiFiBand)(uint8_t)bv;
+            if (!WiFiProfile::isValidBand(b)) b = WiFiProfile::WiFiBand::AUTO;
+            if (b != cfg.band) { cfg.band = b; changed = true; }
+        }
+#endif
 
         return changed;
     }

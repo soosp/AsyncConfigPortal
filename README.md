@@ -175,6 +175,11 @@ page. Nothing here needs configuring — it is what you will see:
 - **Wi-Fi TX power** (net module). A drop-down of the radio's discrete levels on
   ESP32; a bounded number input on ESP8266, whose output power is a continuous
   range.
+- **Wi-Fi band** (net module). Only on a dual-band radio (the ESP32-C5 so far),
+  and with NetworkProfile 0.13.0 or newer: automatic, 2.4 GHz or 5 GHz. Restored
+  from a backup onto a radio without 5 GHz, a 5 GHz setting becomes automatic
+  rather than failing the restore. The Net status page shows the channel, and
+  from it the band, on every Wi-Fi link.
 - **Storage.** `Preferences` is part of the core on ESP32, backed by the NVS
   flash partition. On ESP8266 the `vshymanskyy/Preferences` library provides the
   same API over the internal flash filesystem, storing each entry as a file under

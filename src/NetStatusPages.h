@@ -58,6 +58,9 @@ function render(doc) {
     if (o.link.rssi !== undefined)
       row(c, 'Signal', o.link.rssi + ' dBm', rssiClass(o.link.rssi));
     row(c, 'BSSID', o.link.bssid);
+    // Above 14 is a 5 GHz channel: the band a dual-band radio chose.
+    if (o.link.channel !== undefined)
+      row(c, 'Channel', o.link.channel + (o.link.channel > 14 ? ' (5 GHz)' : ' (2.4 GHz)'));
   }
   root.appendChild(c);
 

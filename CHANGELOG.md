@@ -9,6 +9,18 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Network page: a Wi-Fi band field (automatic, 2.4 GHz, 5 GHz), offered only
+  where the radio has a choice (`"bands":1` in the `/netdata` entry) and saved
+  through `WiFiConfig::band`. A band this radio lacks is refused at the field
+  (`bad_band`); in a backup it becomes automatic instead, so a backup moves
+  between a C5 and a single-band device. Built only against NetworkProfile
+  0.13.0 or newer (`NET_CONFIG_HAS_BAND`); with an older one the field is
+  absent and nothing else changes
+- Net status page: the channel of a Wi-Fi link, with its band — from the
+  `channel` NetworkManager 0.7.0 reports; absent with an older one
+
 ## [0.20.0] - 2026-12-06
 
 ### Changed

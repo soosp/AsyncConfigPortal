@@ -112,6 +112,13 @@ function buildNet(list){
      h+=numRow(i,'TX power (dBm)','txpwr',c.txpwr,e.txrange.min,e.txrange.max,e.txrange.step,
                 'Transmit power. Lower it to cut consumption, or to work '+
                 'around boards where antenna routing disturbs the oscillator.');
+   // Only where the radio has a choice ("bands"). The values are
+   // WiFiProfile::WiFiBand's numbers, as stored.
+   if(e.bands)
+     h+=selectRow(i,'Band','band',(c.band!==undefined)?c.band:0,
+                [{v:0,t:'Automatic'},{v:1,t:'2.4 GHz'},{v:2,t:'5 GHz'}],
+                {title:'Automatic scans both bands, 5 GHz slowly. Hold it to one '+
+                 'band for a network that is better there, or to connect faster.'});
   }
   h+='<div class="row"><span class="label">DHCP:</span><span class="value">'+
      '<input type="checkbox" id="dhcp'+i+'" name="dhcp'+i+'" value="1"'+(c.dhcp?' checked':'')+
@@ -197,7 +204,7 @@ var MAP={bad_hostname:['host','Not a valid hostname'],bad_ip:fld('ip','Not a usa
  bad_mask:fld('mask','Not a valid subnet mask'),gateway_off_subnet:fld('gw','Not on this subnet'),
  bad_dns:fld('dns0_','Not a usable DNS address'),bad_ssid:fld('ssid','Empty or too long'),
  bad_password:fld('pass','8 to 63 characters, or none for an open network'),
- bad_tx_power:fld('txpwr','Not an allowed level'),bad_ntp:fld('ntp','Not a host name or IP address')};
+ bad_tx_power:fld('txpwr','Not an allowed level'),bad_band:fld('band','Not a band this radio has'),bad_ntp:fld('ntp','Not a host name or IP address')};
 // This page is a form, so stale readings are not the issue — being unable to
 // save is. Set before initCommon() creates the banner.
 netOfflineMsg='Device not responding \u2014 changes cannot be saved';
